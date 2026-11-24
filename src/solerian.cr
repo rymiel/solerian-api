@@ -7,10 +7,11 @@ require "json"
 require "./solerian/*"
 require "./langery/db"
 
+ndebug = ENV["SOLHTTP_ENV"] != "debug"
 Kemal::Session.config.engine = Kemal::Session::FileEngine.new({:sessions_dir => "./sess"})
 Kemal::Session.config.secret = ENV["SOLHTTP_SECRET"]
-Kemal::Session.config.samesite = HTTP::Cookie::SameSite::None
-Kemal::Session.config.secure = true
+Kemal::Session.config.samesite = ndebug ? HTTP::Cookie::SameSite::None : HTTP::Cookie::SameSite::Lax
+Kemal::Session.config.secure = ndebug
 Kemal.config.env = ENV["SOLHTTP_ENV"]
 Kemal.config.powered_by_header = false
 Kemal.config.logger = Solerian::LogHandler.new
