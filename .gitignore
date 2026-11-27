@@ -2,6 +2,7 @@ old/
 lib/
 sess/
 bin/
+backups/
 
 data.db
 *.db*.json
