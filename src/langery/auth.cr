@@ -1,7 +1,8 @@
 require "json"
 require "crypto/bcrypt/password"
+require "./session"
 
-module Solerian::Auth
+module Langery::Auth
   class User
     include JSON::Serializable
 
@@ -10,7 +11,7 @@ module Solerian::Auth
   end
 
   STORAGE = Path["./user.db.json"]
-  USERS = File.open(STORAGE, "r") { |f| Hash(String, User).from_json f }
+  USERS   = File.open(STORAGE, "r") { |f| Hash(String, User).from_json f }
 
   alias Passwd = Crypto::Bcrypt::Password
 
@@ -24,30 +25,26 @@ module Solerian::Auth
 
     pass = Passwd.new user.pass
     if pass.verify secret
-      ctx.session.string("user", user.name)
+      Session.login(ctx, user.name)
       ctx.response.status_code = 200
       ctx.response.content_type = "application/json"
-      return { name: user.name }.to_json
+      return {name: user.name}.to_json
     end
 
     "No"
   end
 
   def self.user?(ctx)
-    !self.username(ctx).nil?
+    !Session.username(ctx).nil?
   end
 
   def self.assert_auth(ctx)
-    if self.username(ctx).nil?
-      ctx.session.destroy
+    if Session.username(ctx).nil?
+      Session.destroy(ctx)
       ctx.response.status_code = 401
       ctx.response.close
       return false
     end
     true
-  end
-
-  def self.username(ctx)
-    ctx.session.string?("user")
   end
 end

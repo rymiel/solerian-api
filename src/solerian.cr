@@ -2,16 +2,10 @@ require "envy"
 Envy.from_file "dev.env.yaml", ".env.yaml", "example.env.yaml", perm: 0o400
 
 require "kemal"
-require "kemal-session"
 require "json"
-require "./solerian/*"
 require "./langery/db"
+require "./langery/auth"
 
-ndebug = ENV["SOLHTTP_ENV"] != "debug"
-Kemal::Session.config.engine = Kemal::Session::FileEngine.new({:sessions_dir => "./sess"})
-Kemal::Session.config.secret = ENV["SOLHTTP_SECRET"]
-Kemal::Session.config.samesite = ndebug ? HTTP::Cookie::SameSite::None : HTTP::Cookie::SameSite::Lax
-Kemal::Session.config.secure = ndebug
 Kemal.config.env = ENV["SOLHTTP_ENV"]
 Kemal.config.powered_by_header = false
 Kemal.config.add_handler Solerian::CorsHandler.new, 0
@@ -52,24 +46,24 @@ module Solerian
   post "/api/v0/login" do |ctx|
     username = ctx.params.body["username"]?
     secret = ctx.params.body["secret"]?
-    next Auth.check_login ctx, username, secret
+    next Langery::Auth.check_login ctx, username, secret
   end
 
   post "/api/v0/logout" do |ctx|
-    next unless Auth.assert_auth ctx
-    ctx.session.destroy
+    next unless Langery::Auth.assert_auth ctx
+    Langery::Session.destroy(ctx)
     ctx.response.content_type = "application/json"
     ctx.response.status_code = 200
     "{}"
   end
 
   get "/api/v0/me" do |ctx|
-    name = Auth.username(ctx)
+    name = Langery::Session.username(ctx)
     ctx.response.content_type = "application/json"
     if name
       {name: name}.to_json
     else
-      ctx.session.destroy
+      Langery::Session.destroy(ctx)
       "null"
     end
   end
@@ -101,7 +95,7 @@ module Solerian
     data_collection : (Langery::DB::Data) -> Array(Entity),
     parent_collection : (Parent -> Array(String))?,
   ) forall Entity, Parent
-    return unless Auth.assert_auth ctx
+    return unless Langery::Auth.assert_auth ctx
     ctx.response.status = :bad_request
     store = Langery::DB.store?(ctx.params.url["store"]) || return "Invalid store"
     to_id = ctx.params.body["to"]?
@@ -162,7 +156,7 @@ module Solerian
   end
 
   delete "/api/v2/:store/section/:id" do |ctx|
-    next unless Auth.assert_auth ctx
+    next unless Langery::Auth.assert_auth ctx
     ctx.response.status = :bad_request
     store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
     id = ctx.params.url["id"]? || next "No id"
@@ -177,7 +171,7 @@ module Solerian
   end
 
   delete "/api/v2/:store/meaning/:id" do |ctx|
-    next unless Auth.assert_auth ctx
+    next unless Langery::Auth.assert_auth ctx
     ctx.response.status = :bad_request
     store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
     id = ctx.params.url["id"]? || next "No id"
@@ -192,7 +186,7 @@ module Solerian
   end
 
   delete "/api/v2/:store/word/:id" do |ctx|
-    next unless Auth.assert_auth ctx
+    next unless Langery::Auth.assert_auth ctx
     ctx.response.status = :bad_request
     store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
     id = ctx.params.url["id"]? || next "No id"
@@ -207,7 +201,7 @@ module Solerian
   end
 
   post "/api/v2/:store/config/:key" do |ctx|
-    next unless Auth.assert_auth ctx
+    next unless Langery::Auth.assert_auth ctx
     ctx.response.status = :bad_request
     store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
     key = ctx.params.url["key"]? || next "No key"

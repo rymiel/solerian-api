@@ -13,8 +13,6 @@ dependencies:
     github: GrottoPress/envy
   kemal:
     github: kemalcr/kemal
-  kemal-session:
-    github: kemalcr/kemal-session
 
 crystal: 0.36.0
 
