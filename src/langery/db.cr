@@ -79,12 +79,12 @@ module Langery::DB
   end
 
   module Sectionable
-    getter sections : Array(String)
+    property sections : Array(String)
   end
 
   class Word < Base
     include Sectionable
-    getter meanings : Array(String)
+    property meanings : Array(String)
 
     def initialize(*, @meanings = [] of String, @sections = [] of String, created_at : Time? = nil, updated_at : Time? = nil, hash : String? = nil)
       @created_at = created_at || Time.utc
@@ -105,6 +105,19 @@ module Langery::DB
       end
 
       word
+    end
+
+    struct Layout
+      include JSON::Serializable
+
+      struct Meaning
+        include JSON::Serializable
+        property hash : String
+        property sections : Array(String)
+      end
+
+      property sections : Array(String)
+      property meanings : Array(Meaning)
     end
   end
 

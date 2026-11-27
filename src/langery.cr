@@ -204,6 +204,42 @@ module Langery
     ctx.response.status = :ok
     "{}"
   end
+
+  post "/api/v2/:store/word/:id/layout" do |ctx|
+    next unless Auth.assert_auth ctx
+    ctx.response.status = :bad_request
+    store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
+    id = ctx.params.url["id"]? || next "No id"
+    json = DB::Word::Layout.from_json(ctx.params.body["json"]? || next "No JSON content") rescue next "Invalid JSON content"
+
+    data = store.load_data!
+
+    word = data.words.find(&.id.== id) || next "Word does not exist"
+    used_sections = Set(String).new
+    used_sections.concat word.sections
+    used_sections.concat word.meanings.each.map { |mid| data.meanings.find(&.id.== mid).not_nil! }.flat_map(&.sections)
+    used_meanings = Set(String).new word.meanings
+    json_sections_array = json.sections + json.meanings.flat_map(&.sections)
+    json_sections = Set(String).new json_sections_array
+    next "Layout contains duplicate sections" unless json_sections_array.size == json_sections.size
+    next "Layout sections do not match" unless json_sections == used_sections
+    json_meanings_array = json.meanings.map(&.hash)
+    json_meanings = Set(String).new json_meanings_array
+    next "Layout contains duplicate meanings" unless json_meanings_array.size == json_meanings.size
+    next "Layout meanings do not match" unless json_meanings == used_meanings
+
+    word.meanings = json_meanings_array
+    word.sections = json.sections
+    json.meanings.each do |m|
+      data.meanings.find(&.id.== m.hash).not_nil!.sections = m.sections
+    end
+
+    store.write_data! data
+
+    ctx.response.content_type = "application/json"
+    ctx.response.status = :ok
+    "{}"
+  end
 end
 
 Log.setup do |c|
