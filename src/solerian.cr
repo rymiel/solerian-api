@@ -14,7 +14,6 @@ Kemal::Session.config.samesite = ndebug ? HTTP::Cookie::SameSite::None : HTTP::C
 Kemal::Session.config.secure = ndebug
 Kemal.config.env = ENV["SOLHTTP_ENV"]
 Kemal.config.powered_by_header = false
-Kemal.config.logger = Solerian::LogHandler.new
 Kemal.config.add_handler Solerian::CorsHandler.new, 0
 error 404 { }
 error 500 { }
@@ -29,7 +28,7 @@ module Solerian
 
     def call(context : HTTP::Server::Context)
       origin = context.request.headers["Origin"]?
-      if origin && origin.in? ORIGINS
+      if origin && (origin.in?(ORIGINS) || ORIGINS.includes?("*"))
         context.response.headers["Access-Control-Allow-Origin"] = origin
         context.response.headers["Access-Control-Allow-Headers"] = "Authorization, X-Solerian-Client"
         context.response.headers["Access-Control-Allow-Credentials"] = "true"
@@ -221,39 +220,6 @@ module Solerian
     ctx.response.content_type = "application/json"
     ctx.response.status = :ok
     "{}"
-  end
-
-  post "/api/v2/solerian/validate" do |ctx|
-    next unless Auth.assert_auth ctx
-    ctx.response.status_code = 400
-
-    body = ctx.request.body
-    next "No body?" if body.nil?
-    start = Time.monotonic
-    entries = Array({String, String}).from_json body
-    loaded = Time.monotonic
-    Log.info { "Validating #{entries.size} entries" }
-    fail = [] of Int32
-    entries.each_with_index do |(sol, ipa), i|
-      unless Validation.is_valid? sol, ipa
-        fail << i
-      end
-    end
-    finished = Time.monotonic
-    Log.info { "Validation took #{((finished - start).total_milliseconds).significant(4)}ms" }
-    Log.info { "   Loading took #{((loaded - start).total_milliseconds).significant(4)}ms" }
-    Log.info { "     Logic took #{((finished - loaded).total_milliseconds).significant(4)}ms" }
-
-    ctx.response.content_type = "application/json"
-    ctx.response.status_code = 200
-    fail.to_json
-  end
-
-  post "/api/v2/:store/validate" do |ctx|
-    next unless Auth.assert_auth ctx
-    ctx.response.content_type = "application/json"
-    ctx.response.status_code = 200
-    "[]"
   end
 end
 
