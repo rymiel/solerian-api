@@ -25,7 +25,7 @@ module Langery::DB
     end
 
     private def update_etag(time = Time.utc) : String
-      new_etag = "lgy-" + time.to_s("%Y-%-m-%-d-%H-%M-%S-%L") + "/#{Solerian::VERSION}"
+      new_etag = "lgy-" + time.to_s("%Y-%-m-%-d-%H-%M-%S-%L") + "/#{Langery::VERSION}"
       @etag = new_etag
       @log.notice { "new etag: #{new_etag}" }
       new_etag

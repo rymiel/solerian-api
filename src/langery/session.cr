@@ -37,7 +37,7 @@ module Langery::Session
   end
 
   def destroy(ctx)
-    if COOKIE.in? ctx.request.cookies
+    if ctx.request.cookies.has_key?(COOKIE)
       ctx.response.cookies << cookie("", Time.unix(0))
     end
   end

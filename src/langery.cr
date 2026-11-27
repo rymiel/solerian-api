@@ -5,40 +5,29 @@ require "kemal"
 require "json"
 require "./langery/db"
 require "./langery/auth"
+require "./langery/cors"
 
 Kemal.config.env = ENV["SOLHTTP_ENV"]
 Kemal.config.powered_by_header = false
-Kemal.config.add_handler Solerian::CorsHandler.new, 0
-error 404 { }
-error 500 { }
 
-module Solerian
+module Langery
   VERSION = {{ `shards version #{__DIR__}`.chomp.stringify }}
   Log     = ::Log.for self
 
-  class CorsHandler
-    include HTTP::Handler
-    ORIGINS = ENV["CORS_ORIGINS"].split(",")
-
-    def call(context : HTTP::Server::Context)
-      origin = context.request.headers["Origin"]?
-      if origin && (origin.in?(ORIGINS) || ORIGINS.includes?("*"))
-        context.response.headers["Access-Control-Allow-Origin"] = origin
-        context.response.headers["Access-Control-Allow-Headers"] = "Authorization, X-Solerian-Client"
-        context.response.headers["Access-Control-Allow-Credentials"] = "true"
-        context.response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE"
-      end
-      call_next context
-    end
-  end
-
   # Misc
+  use CorsHandler.new
+
+  error 404 { }
+
+  error 500 { }
+
   get "/version" do |ctx|
     VERSION
   end
 
-  options "/*" do |ctx|
-    ctx.response.status_code = 200
+  options "/api/*" do |ctx|
+    ctx.response.status_code = 204
+    ctx.response.content_type = "application/json"
     nil
   end
 
@@ -46,24 +35,24 @@ module Solerian
   post "/api/v0/login" do |ctx|
     username = ctx.params.body["username"]?
     secret = ctx.params.body["secret"]?
-    next Langery::Auth.check_login ctx, username, secret
+    next Auth.check_login ctx, username, secret
   end
 
   post "/api/v0/logout" do |ctx|
-    next unless Langery::Auth.assert_auth ctx
-    Langery::Session.destroy(ctx)
+    next unless Auth.assert_auth ctx
+    Session.destroy(ctx)
     ctx.response.content_type = "application/json"
     ctx.response.status_code = 200
     "{}"
   end
 
   get "/api/v0/me" do |ctx|
-    name = Langery::Session.username(ctx)
+    name = Session.username(ctx)
     ctx.response.content_type = "application/json"
     if name
       {name: name}.to_json
     else
-      Langery::Session.destroy(ctx)
+      Session.destroy(ctx)
       "null"
     end
   end
@@ -72,7 +61,7 @@ module Solerian
   get "/api/v2/:store/data" do |ctx|
     ctx.response.status = :bad_request
     # TODO: some sort of ctx helper for this?
-    store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
+    store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
     if etag = store.etag
       ctx.response.headers["ETag"] = etag
       if ctx.request.headers["If-None-Match"]? == etag
@@ -91,13 +80,13 @@ module Solerian
   def self.upsert_entity(
     ctx : HTTP::Server::Context,
     cls : Entity.class, *,
-    find_parent : ((Langery::DB::Data, String) -> Parent?)?,
-    data_collection : (Langery::DB::Data) -> Array(Entity),
+    find_parent : ((DB::Data, String) -> Parent?)?,
+    data_collection : (DB::Data) -> Array(Entity),
     parent_collection : (Parent -> Array(String))?,
   ) forall Entity, Parent
-    return unless Langery::Auth.assert_auth ctx
+    return unless Auth.assert_auth ctx
     ctx.response.status = :bad_request
-    store = Langery::DB.store?(ctx.params.url["store"]) || return "Invalid store"
+    store = DB.store?(ctx.params.url["store"]) || return "Invalid store"
     to_id = ctx.params.body["to"]?
     as_id = ctx.params.body["as"]?
     json = JSON.parse(ctx.params.body["json"]? || return "No JSON content").as_h rescue return "Invalid JSON content"
@@ -132,37 +121,37 @@ module Solerian
   end
 
   post "/api/v2/:store/section" do |ctx|
-    upsert_entity(ctx, Langery::DB::Section,
-      find_parent: ->(data : Langery::DB::Data, id : String) { data.find_sectionable(&.id.== id) },
-      data_collection: ->(data : Langery::DB::Data) { data.sections },
-      parent_collection: ->(parent : Langery::DB::Sectionable) { parent.sections }
+    upsert_entity(ctx, DB::Section,
+      find_parent: ->(data : DB::Data, id : String) { data.find_sectionable(&.id.== id) },
+      data_collection: ->(data : DB::Data) { data.sections },
+      parent_collection: ->(parent : DB::Sectionable) { parent.sections }
     )
   end
 
   post "/api/v2/:store/meaning" do |ctx|
-    upsert_entity(ctx, Langery::DB::Meaning,
-      find_parent: ->(data : Langery::DB::Data, id : String) { data.words.find(&.id.== id) },
-      data_collection: ->(data : Langery::DB::Data) { data.meanings },
-      parent_collection: ->(parent : Langery::DB::Word) { parent.meanings }
+    upsert_entity(ctx, DB::Meaning,
+      find_parent: ->(data : DB::Data, id : String) { data.words.find(&.id.== id) },
+      data_collection: ->(data : DB::Data) { data.meanings },
+      parent_collection: ->(parent : DB::Word) { parent.meanings }
     )
   end
 
   post "/api/v2/:store/word" do |ctx|
-    upsert_entity(ctx, Langery::DB::Word,
+    upsert_entity(ctx, DB::Word,
       find_parent: nil,
-      data_collection: ->(data : Langery::DB::Data) { data.words },
+      data_collection: ->(data : DB::Data) { data.words },
       parent_collection: nil
     )
   end
 
   delete "/api/v2/:store/section/:id" do |ctx|
-    next unless Langery::Auth.assert_auth ctx
+    next unless Auth.assert_auth ctx
     ctx.response.status = :bad_request
-    store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
+    store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
     id = ctx.params.url["id"]? || next "No id"
 
     data = store.load_data!
-    Langery::DB::Section.cascade_delete id, data
+    DB::Section.cascade_delete id, data
     store.write_data! data
 
     ctx.response.content_type = "application/json"
@@ -171,13 +160,13 @@ module Solerian
   end
 
   delete "/api/v2/:store/meaning/:id" do |ctx|
-    next unless Langery::Auth.assert_auth ctx
+    next unless Auth.assert_auth ctx
     ctx.response.status = :bad_request
-    store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
+    store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
     id = ctx.params.url["id"]? || next "No id"
 
     data = store.load_data!
-    Langery::DB::Meaning.cascade_delete id, data
+    DB::Meaning.cascade_delete id, data
     store.write_data! data
 
     ctx.response.content_type = "application/json"
@@ -186,13 +175,13 @@ module Solerian
   end
 
   delete "/api/v2/:store/word/:id" do |ctx|
-    next unless Langery::Auth.assert_auth ctx
+    next unless Auth.assert_auth ctx
     ctx.response.status = :bad_request
-    store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
+    store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
     id = ctx.params.url["id"]? || next "No id"
 
     data = store.load_data!
-    Langery::DB::Word.cascade_delete id, data
+    DB::Word.cascade_delete id, data
     store.write_data! data
 
     ctx.response.content_type = "application/json"
@@ -201,9 +190,9 @@ module Solerian
   end
 
   post "/api/v2/:store/config/:key" do |ctx|
-    next unless Langery::Auth.assert_auth ctx
+    next unless Auth.assert_auth ctx
     ctx.response.status = :bad_request
-    store = Langery::DB.store?(ctx.params.url["store"]) || next "Invalid store"
+    store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
     key = ctx.params.url["key"]? || next "No key"
     content = JSON.parse(ctx.request.body || next "No content") rescue next "Invalid content"
 
