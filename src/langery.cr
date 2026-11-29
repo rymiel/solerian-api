@@ -63,11 +63,15 @@ module Langery
     # TODO: some sort of ctx helper for this?
     store = DB.store?(ctx.params.url["store"]) || next "Invalid store"
     if etag = store.etag
-      ctx.response.headers["ETag"] = etag
-      if ctx.request.headers["If-None-Match"]? == etag
-        ctx.response.status = HTTP::Status::NOT_MODIFIED
-        ctx.response.close
-        next
+      tag = %(W/"#{etag}")
+      ctx.response.headers["ETag"] = tag
+      if inm = ctx.request.if_none_match
+        candidates = {"*", tag} + Kemal::Utils::CONTENT_CODINGS.map { |c| Kemal::Utils.etag_with_coding(tag, c) }
+        if inm.any?(&.in? candidates)
+          ctx.response.status = HTTP::Status::NOT_MODIFIED
+          ctx.response.close
+          next
+        end
       end
     end
 
