@@ -15,8 +15,7 @@ module Langery::Session
   end
 
   private def cookie(value : String, expires : Time)
-    HTTP::Cookie.new(COOKIE, value, path: "/", expires: expires, http_only: true, secure: SECURE,
-      samesite: SECURE ? HTTP::Cookie::SameSite::None : HTTP::Cookie::SameSite::Lax)
+    HTTP::Cookie.new(COOKIE, value, path: "/", expires: expires, http_only: true, secure: SECURE, samesite: :strict)
   end
 
   def username(ctx) : String?
