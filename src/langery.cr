@@ -94,6 +94,9 @@ module Langery
     to_id = ctx.params.body["to"]?
     as_id = ctx.params.body["as"]?
     json = JSON.parse(ctx.params.body["json"]? || return "No JSON content").as_h rescue return "Invalid JSON content"
+    if reserved = json.each_key.find(&.in? cls.mapped_json_keys)
+      return "Reserved key in JSON content: #{reserved}"
+    end
 
     data = store.load_data!
 

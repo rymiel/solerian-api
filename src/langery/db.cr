@@ -75,6 +75,22 @@ module Langery::DB
       def touch!
         @updated_at = Time.utc
       end
+
+      # JSON keys which map to real fields, and therefore must not be supplied through `json_unmapped`.
+      # On serialization, unmapped keys are emitted after mapped ones, so a duplicate would override the
+      # real field the next time the store is loaded.
+      def self.mapped_json_keys : Array(String)
+        \{% begin %}
+          [
+            \{% for ivar in @type.instance_vars %}
+              \{% ann = ivar.annotation(::JSON::Field) %}
+              \{% unless ann && ann[:ignore] %}
+                \{{ ((ann && ann[:key]) || ivar.name).id.stringify }},
+              \{% end %}
+            \{% end %}
+          ] of String
+        \{% end %}
+      end
     end
   end
 
