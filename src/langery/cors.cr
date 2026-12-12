@@ -11,6 +11,7 @@ class Langery::CorsHandler
       context.response.headers["Access-Control-Allow-Credentials"] = "true"
       context.response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE"
       context.response.headers["Access-Control-Max-Age"] = MAX_AGE
+      context.response.headers["Vary"] = "Origin"
     end
     call_next context
   end
